@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Online Randevu Sistemi</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+        body { background: #f1f5f9; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 20px; }
+        .card { background: white; padding: 32px; border-radius: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); width: 100%; max-width: 440px; }
+        h1 { font-size: 22px; color: #0f172a; margin-bottom: 6px; text-align: center; }
+        p.subtitle { font-size: 14px; color: #64748b; text-align: center; margin-bottom: 24px; }
+        .form-group { margin-bottom: 18px; }
+        label { display: block; font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 6px; }
+        input { width: 100%; padding: 11px 14px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 15px; outline: none; transition: border-color 0.2s; }
+        input:focus { border-color: #2563eb; }
+        .slots-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+        .slot-btn { padding: 10px; border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: 600; color: #334155; transition: all 0.15s; }
+        .slot-btn:hover { background: #e2e8f0; }
+        .slot-btn.selected { background: #2563eb; color: white; border-color: #2563eb; }
+        #submitBtn { width: 100%; padding: 13px; background: #2563eb; color: white; border: none; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; margin-top: 10px; transition: background 0.2s; }
+        #submitBtn:hover:not(:disabled) { background: #1d4ed8; }
+        #submitBtn:disabled { background: #94a3b8; cursor: not-allowed; }
+        #statusMsg { margin-top: 14px; font-size: 14px; text-align: center; font-weight: 500; }
+    </style>
+</head>
+<body>
+<div class="card">
+    <h1 id="businessName">Yükleniyor...</h1>
+    <p class="subtitle">Online Randevu Oluşturma Ekranı</p>
+
+    <div class="form-group">
+        <label for="dateInput">Randevu Tarihi</label>
+        <input type="date" id="dateInput">
+    </div>
+
+    <div class="form-group">
+        <label>Uygun Saatler</label>
+        <div id="slotsContainer" class="slots-grid"></div>
+    </div>
+
+    <div class="form-group">
+        <label for="nameInput">Adınız Soyadınız</label>
+        <input type="text" id="nameInput" placeholder="Örn: Ahmet Yılmaz">
+    </div>
+
+    <div class="form-group">
+        <label for="phoneInput">Telefon Numaranız (WhatsApp)</label>
+        <input type="tel" id="phoneInput" placeholder="05XX XXX XX XX">
+    </div>
+
+    <button id="submitBtn" disabled>Randevuyu Onayla</button>
+    <div id="statusMsg"></div>
+</div>
+
+<script>
+    const urlParams = new URLSearchParams(window.location.search);
+    const slug = urlParams.get('b');
+    let selectedTime = null;
+
+    if (!slug) {
+        document.querySelector('.card').innerHTML = `
+            <div style="text-align: center; padding: 20px 0;">
+                <div style="font-size: 48px; margin-bottom: 10px;">⚠️</div>
+                <h2 style="color: #ef4444; margin-bottom: 10px;">Eksik Randevu Linki</h2>
+                <p style="color: #64748b; font-size: 15px;">Lütfen işletmenin size verdiği tam randevu linkini kullanın.</p>
+            </div>
+        `;
+        throw new Error("Slug eksik");
+    }
+
+    const dateInput = document.getElementById('dateInput');
+    const slotsContainer = document.getElementById('slotsContainer');
+    const submitBtn = document.getElementById('submitBtn');
+    const statusMsg = document.getElementById('statusMsg');
+
+    // Bugünden önceki tarihlerin takvimden seçilmesini engelle
+    const now = new Date();
+    const todayStr = new Date(now.getTime() - (now.getTimezoneOffset() * 60000)).toISOString().split('T')[0];
+    dateInput.min = todayStr;
+    dateInput.value = todayStr;
+
+    fetch(`/api/businesses/${slug}`)
+        .then(res => {
+            if (!res.ok) throw new Error("İşletme bulunamadı");
+            return res.json();
+        })
+        .then(business => {
+            document.getElementById('businessName').textContent = business.name;
+            loadAvailableSlots();
+        })
+        .catch(() => {
+            document.querySelector('.card').innerHTML = `
+                <div style="text-align: center; padding: 20px 0;">
+                    <div style="font-size: 48px; margin-bottom: 10px;">🔍</div>
+                    <h2 style="color: #ef4444; margin-bottom: 10px;">İşletme Bulunamadı</h2>
+                    <p style="color: #64748b; font-size: 15px;">Girdiğiniz randevu linki geçersiz veya kaldırılmış.</p>
+                </div>
+            `;
+        });
+
+    // 2. Seçilen tarihteki boş saatleri getir (Senin Controller endpoint'ine göre)
+    function loadAvailableSlots() {
+        selectedTime = null;
+        submitBtn.disabled = true;
+        slotsContainer.innerHTML = '<div style="grid-column: span 3; text-align: center; color: #94a3b8; font-size: 14px;">Saatler yükleniyor...</div>';
+
+        fetch(`/api/businesses/${slug}/available-slots?date=${dateInput.value}`)
+            .then(res => {
+                if (!res.ok) throw new Error("Saatler alınamadı");
+                return res.json();
+            })
+            .then(slots => {
+                slotsContainer.innerHTML = '';
+                if (slots.length === 0) {
+                    slotsContainer.innerHTML = '<div style="grid-column: span 3; text-align: center; color: #ef4444; font-size: 14px;">Bu tarihte uygun randevu saati kalmadı.</div>';
+                    return;
+                }
+
+                slots.forEach(time => {
+                    const formattedTime = time.substring(0, 5);
+                    const btn = document.createElement('button');
+                    btn.className = 'slot-btn';
+                    btn.textContent = formattedTime;
+                    btn.onclick = () => {
+                        document.querySelectorAll('.slot-btn').forEach(b => b.classList.remove('selected'));
+                        btn.classList.add('selected');
+                        selectedTime = formattedTime;
+                        submitBtn.disabled = false;
+                    };
+                    slotsContainer.appendChild(btn);
+                });
+            })
+            .catch(() => {
+                slotsContainer.innerHTML = '<div style="grid-column: span 3; text-align: center; color: #ef4444; font-size: 14px;">Saatler yüklenirken bir hata oluştu.</div>';
+            });
+    }
+
+    dateInput.addEventListener('change', loadAvailableSlots);
+
+    submitBtn.addEventListener('click', () => {
+        const name = document.getElementById('nameInput').value.trim();
+        const phone = document.getElementById('phoneInput').value.trim();
+
+        if (!name || !phone || !selectedTime) {
+            statusMsg.textContent = "Lütfen tüm alanları doldurun ve saat seçin.";
+            statusMsg.style.color = "#ef4444";
+            return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Oluşturuluyor...";
+
+        fetch(`/api/businesses/${slug}/appointments`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                customerName: name,
+                customerPhone: phone,
+                date: dateInput.value,
+                time: selectedTime
+            })
+        })
+            .then(async res => {
+                const text = await res.text();
+                if (!res.ok) {
+                    throw new Error(text || "Randevu oluşturulamadı.");
+                }
+                return text;
+            })
+            .then(() => {
+                statusMsg.textContent = "✅ Randevunuz oluşturuldu! Yarın WhatsApp hatırlatması alacaksınız.";
+                statusMsg.style.color = "#10b981";
+                document.getElementById('nameInput').value = '';
+                document.getElementById('phoneInput').value = '';
+                loadAvailableSlots();
+            })
+            .catch(err => {
+                statusMsg.textContent = "❌ " + err.message;
+                statusMsg.style.color = "#ef4444";
+            })
+            .finally(() => {
+                submitBtn.textContent = "Randevuyu Onayla";
+            });
+    });
+</script>
+</body>
+</html>

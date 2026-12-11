@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>İşletme Kaydı Oluştur</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f1f5f9; margin: 0; padding: 20px; display: flex; justify-content: center; }
+        .card { background: white; max-width: 450px; width: 100%; padding: 25px; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
+        h2 { margin-top: 0; color: #0f172a; text-align: center; }
+        label { display: block; margin: 14px 0 5px; font-weight: 600; color: #475569; font-size: 14px; }
+        input, select { width: 100%; padding: 11px; border: 1px solid #cbd5e1; border-radius: 8px; box-sizing: border-box; font-size: 14px; }
+        .row { display: flex; gap: 10px; }
+        .row > div { flex: 1; }
+        .btn { width: 100%; padding: 14px; background: #3b82f6; color: white; border: none; border-radius: 10px; font-size: 16px; font-weight: bold; margin-top: 20px; cursor: pointer; }
+        .btn:hover { background: #2563eb; }
+        .result-box { display: none; margin-top: 20px; padding: 15px; background: #f0fdf4; border: 1px solid #86efac; border-radius: 10px; font-size: 14px; }
+        .result-box a { color: #15803d; font-weight: bold; word-break: break-all; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>Yeni İşletme Kaydı</h2>
+
+    <label style="color: #dc2626;">Admin Şifresi (Sadece Yönetici)</label>
+    <input type="password" id="adminSecret" placeholder="Admin şifrenizi girin">
+
+    <label>İşletme Adı</label>
+    <input type="text" id="name" placeholder="Örn: Kuaför Melis" oninput="generateSlug()">
+
+    <label>Özel Link Adı (Otomatik Oluşur)</label>
+    <input type="text" id="slug" placeholder="kuafor-melis">
+
+    <label>İşletme Telefonu</label>
+    <input type="tel" id="phone" placeholder="05XX XXX XX XX">
+
+    <label>İşletme Panel Şifresi (İşletme Sahibine Verilecek)</label>
+    <input type="text" id="panelPassword" placeholder="Örn: Melis2026!">
+
+    <div class="row">
+        <div>
+            <label>Mesai Başlangıç</label>
+            <input type="time" id="startTime" value="09:00">
+        </div>
+        <div>
+            <label>Mesai Bitiş</label>
+            <input type="time" id="endTime" value="19:00">
+        </div>
+    </div>
+
+    <label>Bir Randevu Süresi (Dakika)</label>
+    <select id="duration">
+        <option value="15">15 Dakika</option>
+        <option value="30" selected>30 Dakika</option>
+        <option value="45">45 Dakika</option>
+        <option value="60">60 Dakika</option>
+    </select>
+
+    <button class="btn" onclick="registerBusiness()">İşletmeyi Oluştur</button>
+
+    <div id="resultBox" class="result-box">
+        <p style="margin-top:0; color:#166534;"><strong>✅ İşletme başarıyla oluşturuldu!</strong></p>
+        <p>Müşteri Randevu Linki:<br><a id="customerLink" href="#" target="_blank"></a></p>
+        <p style="margin-bottom:0;">İşletme Yönetim Paneli:<br><a id="panelLink" href="#" target="_blank"></a></p>
+    </div>
+</div>
+
+<script>
+    function generateSlug() {
+        const name = document.getElementById('name').value;
+        const slug = name.toLowerCase()
+            .replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ş/g, 's')
+            .replace(/ı/g, 'i').replace(/ö/g, 'o').replace(/ç/g, 'c')
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '');
+        document.getElementById('slug').value = slug;
+    }
+
+    function registerBusiness() {
+        const adminSecret = document.getElementById('adminSecret').value;
+        const payload = {
+            name: document.getElementById('name').value,
+            slug: document.getElementById('slug').value,
+            phone: document.getElementById('phone').value,
+            panelPassword: document.getElementById('panelPassword').value,
+            workStartTime: document.getElementById('startTime').value,
+            workEndTime: document.getElementById('endTime').value,
+            slotDurationMinutes: parseInt(document.getElementById('duration').value)
+        };
+
+        if (!adminSecret) return alert("Lütfen Admin şifresini girin!");
+        if (!payload.name || !payload.slug) return alert("İşletme adı zorunludur.");
+
+        fetch('/api/businesses', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Admin-Secret': adminSecret
+            },
+            body: JSON.stringify(payload)
+        }).then(async res => {
+            if (res.status === 403) return alert("❌ Hatalı Admin Şifresi! İşletme oluşturma yetkiniz yok.");
+            if (!res.ok) return alert("Hata: Bu link adı zaten kullanılıyor olabilir.");
+            const data = await res.json();
+
+            const baseUrl = window.location.origin;
+            const cLink = `${baseUrl}/index.html?b=${data.slug}`;
+            const pLink = `${baseUrl}/panel.html?b=${data.slug}`;
+
+            document.getElementById('customerLink').href = cLink;
+            document.getElementById('customerLink').innerText = cLink;
+            document.getElementById('panelLink').href = pLink;
+            document.getElementById('panelLink').innerText = pLink;
+            document.getElementById('resultBox').style.display = 'block';
+        });
+
+    }
+</script>
+</body>
+</html>
